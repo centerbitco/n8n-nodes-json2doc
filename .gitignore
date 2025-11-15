@@ -1,2 +1,12 @@
 dist
 node_modules
+*.log
+.DS_Store
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.env
+.env.local
+resources
