@@ -27,16 +27,16 @@ export const jobDescription: INodeProperties[] = [
 				action: 'Fill a template',
 			},
 			{
-				name: 'List',
-				value: 'list',
-				description: 'List all jobs',
-				action: 'List jobs',
-			},
-			{
 				name: 'Get',
 				value: 'get',
 				description: 'Get job details',
 				action: 'Get job details',
+			},
+			{
+				name: 'List',
+				value: 'list',
+				description: 'List all jobs',
+				action: 'List jobs',
 			},
 			{
 				name: 'Validate',
@@ -61,6 +61,33 @@ export const jobDescription: INodeProperties[] = [
 			},
 		},
 		description: 'JSON configuration for the document (see Json2Doc API documentation)',
+	},
+	{
+		displayName: 'Wait for Completion',
+		name: 'waitForCompletion',
+		type: 'boolean',
+		default: false,
+		displayOptions: {
+			show: {
+				...showOnlyForJob,
+				operation: ['createDocument'],
+			},
+		},
+		description: 'Whether to wait for the job to complete and automatically download the result',
+	},
+	{
+		displayName: 'Download Binary Property',
+		name: 'binaryPropertyOutput',
+		type: 'string',
+		default: 'data',
+		displayOptions: {
+			show: {
+				...showOnlyForJob,
+				operation: ['createDocument'],
+				waitForCompletion: [true],
+			},
+		},
+		description: 'Name of the binary property to store the downloaded file',
 	},
 	// Fill Template fields
 	{
@@ -138,12 +165,84 @@ export const jobDescription: INodeProperties[] = [
 				displayName: 'Variable',
 				values: [
 					{
+						displayName: 'Image Alt Text',
+						name: 'imageAlt',
+						type: 'string',
+						default: '',
+						displayOptions: {
+							show: {
+								type: ['image'],
+							},
+						},
+						description: 'Alternative text for the image',
+					},
+					{
+						displayName: 'Image Height',
+						name: 'imageHeight',
+						type: 'number',
+						default: 60,
+						displayOptions: {
+							show: {
+								type: ['image'],
+							},
+						},
+						description: 'Image height in pixels',
+					},
+					{
+						displayName: 'Image Source',
+						name: 'imageSrc',
+						type: 'string',
+						default: '',
+						displayOptions: {
+							show: {
+								type: ['image'],
+							},
+						},
+						description: 'Image source path (e.g., /input/user123/image.jpg)',
+					},
+					{
+						displayName: 'Image Width',
+						name: 'imageWidth',
+						type: 'number',
+						default: 150,
+						displayOptions: {
+							show: {
+								type: ['image'],
+							},
+						},
+						description: 'Image width in pixels',
+					},
+					{
 						displayName: 'Key',
 						name: 'key',
 						type: 'string',
 						default: '',
 						required: true,
-						description: 'Variable name',
+						description: 'Variable name (placeholder in template)',
+					},
+					{
+						displayName: 'List Items (JSON)',
+						name: 'listItems',
+						type: 'json',
+						default: '[]',
+						displayOptions: {
+							show: {
+								type: ['list'],
+							},
+						},
+						description: 'Array of strings for list items',
+					},
+					{
+						displayName: 'Table Data (JSON)',
+						name: 'tableData',
+						type: 'json',
+						default: '[]',
+						displayOptions: {
+							show: {
+								type: ['table'],
+							},
+						},
+						description: 'Array of objects representing table rows',
 					},
 					{
 						displayName: 'Type',
@@ -181,78 +280,6 @@ export const jobDescription: INodeProperties[] = [
 							},
 						},
 						description: 'Text value',
-					},
-					{
-						displayName: 'Image Source',
-						name: 'imageSrc',
-						type: 'string',
-						default: '',
-						displayOptions: {
-							show: {
-								type: ['image'],
-							},
-						},
-						description: 'Image source path (e.g., /input/user123/image.jpg)',
-					},
-					{
-						displayName: 'Image Alt Text',
-						name: 'imageAlt',
-						type: 'string',
-						default: '',
-						displayOptions: {
-							show: {
-								type: ['image'],
-							},
-						},
-						description: 'Alternative text for the image',
-					},
-					{
-						displayName: 'Image Width',
-						name: 'imageWidth',
-						type: 'number',
-						default: 150,
-						displayOptions: {
-							show: {
-								type: ['image'],
-							},
-						},
-						description: 'Image width in pixels',
-					},
-					{
-						displayName: 'Image Height',
-						name: 'imageHeight',
-						type: 'number',
-						default: 60,
-						displayOptions: {
-							show: {
-								type: ['image'],
-							},
-						},
-						description: 'Image height in pixels',
-					},
-					{
-						displayName: 'Table Data (JSON)',
-						name: 'tableData',
-						type: 'json',
-						default: '[]',
-						displayOptions: {
-							show: {
-								type: ['table'],
-							},
-						},
-						description: 'Array of objects representing table rows',
-					},
-					{
-						displayName: 'List Items (JSON)',
-						name: 'listItems',
-						type: 'json',
-						default: '[]',
-						displayOptions: {
-							show: {
-								type: ['list'],
-							},
-						},
-						description: 'Array of strings for list items',
 					},
 				],
 			},
@@ -296,6 +323,33 @@ export const jobDescription: INodeProperties[] = [
 		},
 		description: 'Output file format',
 	},
+	{
+		displayName: 'Wait for Completion',
+		name: 'waitForCompletion',
+		type: 'boolean',
+		default: false,
+		displayOptions: {
+			show: {
+				...showOnlyForJob,
+				operation: ['fillTemplate'],
+			},
+		},
+		description: 'Whether to wait for the job to complete and automatically download the result',
+	},
+	{
+		displayName: 'Download Binary Property',
+		name: 'binaryPropertyOutput',
+		type: 'string',
+		default: 'data',
+		displayOptions: {
+			show: {
+				...showOnlyForJob,
+				operation: ['fillTemplate'],
+				waitForCompletion: [true],
+			},
+		},
+		description: 'Name of the binary property to store the downloaded file',
+	},
 	// List fields
 	{
 		displayName: 'Return All',
@@ -314,7 +368,7 @@ export const jobDescription: INodeProperties[] = [
 		displayName: 'Limit',
 		name: 'limit',
 		type: 'number',
-		default: 20,
+		default: 50,
 		typeOptions: {
 			minValue: 1,
 			maxValue: 100,
@@ -347,12 +401,8 @@ export const jobDescription: INodeProperties[] = [
 				type: 'options',
 				options: [
 					{
-						name: 'Pending',
-						value: 'PENDING',
-					},
-					{
-						name: 'Processing',
-						value: 'PROCESSING',
+						name: 'Cancelled',
+						value: 'CANCELLED',
 					},
 					{
 						name: 'Completed',
@@ -363,8 +413,12 @@ export const jobDescription: INodeProperties[] = [
 						value: 'FAILED',
 					},
 					{
-						name: 'Cancelled',
-						value: 'CANCELLED',
+						name: 'Pending',
+						value: 'PENDING',
+					},
+					{
+						name: 'Processing',
+						value: 'PROCESSING',
 					},
 				],
 				default: 'PENDING',
@@ -410,7 +464,6 @@ export const jobDescription: INodeProperties[] = [
 					},
 				],
 				default: 'desc',
-				description: 'Sort order',
 			},
 		],
 	},

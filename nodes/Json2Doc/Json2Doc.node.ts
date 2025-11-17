@@ -6,8 +6,7 @@ import type {
 	IDataObject,
 	Icon,
 } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
-import FormData from 'form-data';
+import { NodeOperationError, sleep } from 'n8n-workflow';
 import { resourceField } from './shared/descriptions';
 import { fileDescription } from './resources/file';
 import { templateDescription } from './resources/template';
@@ -33,6 +32,7 @@ export class Json2Doc implements INodeType {
 				required: true,
 			},
 		],
+		usableAsTool: true,
 		properties: [
 			resourceField,
 			...fileDescription,
@@ -60,21 +60,24 @@ export class Json2Doc implements INodeType {
 						const binaryData = this.helpers.assertBinaryData(i, binaryProperty);
 						const dataBuffer = await this.helpers.getBinaryDataBuffer(i, binaryProperty);
 
-						const formData = new FormData();
-						formData.append('file', dataBuffer, {
-							filename: binaryData.fileName || 'image.jpg',
-							contentType: binaryData.mimeType,
-						});
-						formData.append('ttlHours', String(ttlHours));
-
 						const credentials = await this.getCredentials('json2DocApi');
-						const response = await this.helpers.httpRequest({
+
+						// eslint-disable-next-line @n8n/community-nodes/no-deprecated-workflow-functions
+						const response = await this.helpers.request({
 							method: 'POST',
 							url: `${baseUrl}/api/v1/files/upload`,
-							body: formData,
 							headers: {
 								'x-api-key': credentials.apiKey as string,
-								...formData.getHeaders(),
+							},
+							formData: {
+								file: {
+									value: dataBuffer,
+									options: {
+										filename: binaryData.fileName || 'image.jpg',
+										contentType: binaryData.mimeType,
+									},
+								},
+								ttlHours: ttlHours.toString(),
 							},
 						});
 
@@ -87,26 +90,26 @@ export class Json2Doc implements INodeType {
 						const fileId = this.getNodeParameter('fileId', i) as string;
 						const binaryPropertyOutput = this.getNodeParameter('binaryPropertyOutput', i) as string;
 
-						const response = await this.helpers.httpRequestWithAuthentication.call(
-							this,
-							'json2DocApi',
-							{
-								method: 'GET',
-								url: `${baseUrl}/api/v1/files/${fileId}/download`,
-								encoding: 'arraybuffer',
-								json: false,
+						const credentials = await this.getCredentials('json2DocApi');
+						const response = await this.helpers.httpRequest({
+							method: 'GET',
+							url: `${baseUrl}/api/v1/files/${fileId}/download`,
+							headers: {
+								'x-api-key': credentials.apiKey as string,
 							},
-						);
+							returnFullResponse: false,
+							encoding: 'arraybuffer',
+						});
 
-						const binaryData = await this.helpers.prepareBinaryData(
-							response as any,
+						const binaryDataResult = await this.helpers.prepareBinaryData(
+							response,
 							`file-${fileId}`,
 						);
 
 						returnData.push({
 							json: { fileId },
 							binary: {
-								[binaryPropertyOutput]: binaryData,
+								[binaryPropertyOutput]: binaryDataResult,
 							},
 							pairedItem: { item: i },
 						});
@@ -141,25 +144,31 @@ export class Json2Doc implements INodeType {
 						const binaryData = this.helpers.assertBinaryData(i, binaryProperty);
 						const dataBuffer = await this.helpers.getBinaryDataBuffer(i, binaryProperty);
 
-						const formData = new FormData();
-						formData.append('file', dataBuffer, {
-							filename: binaryData.fileName || 'template.docx',
-							contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-						});
-						formData.append('name', templateName);
+						const formDataObj: IDataObject = {
+							file: {
+								value: dataBuffer,
+								options: {
+									filename: binaryData.fileName || 'template.docx',
+									contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+								},
+							},
+							name: templateName,
+						};
+						
 						if (description) {
-							formData.append('description', description);
+							formDataObj.description = description;
 						}
 
 						const credentials = await this.getCredentials('json2DocApi');
-						const response = await this.helpers.httpRequest({
+
+						// eslint-disable-next-line @n8n/community-nodes/no-deprecated-workflow-functions
+						const response = await this.helpers.request({
 							method: 'POST',
 							url: `${baseUrl}/api/v1/templates`,
-							body: formData,
 							headers: {
 								'x-api-key': credentials.apiKey as string,
-								...formData.getHeaders(),
 							},
+							formData: formDataObj,
 						});
 
 						const responseData = typeof response === 'string' ? JSON.parse(response) : response;
@@ -262,7 +271,7 @@ export class Json2Doc implements INodeType {
 						);
 
 						const binaryData = await this.helpers.prepareBinaryData(
-							response as any,
+							response,
 							`template-${templateId}.docx`,
 							'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 						);
@@ -302,10 +311,88 @@ export class Json2Doc implements INodeType {
 						);
 
 						const responseData = (response as IDataObject).data || response;
-						returnData.push({
-							json: responseData as IDataObject,
-							pairedItem: { item: i },
-						});
+						const waitForCompletion = this.getNodeParameter('waitForCompletion', i, false) as boolean;
+
+						if (waitForCompletion) {
+							const jobId = (responseData as IDataObject).jobId as string;
+							const binaryPropertyOutput = this.getNodeParameter('binaryPropertyOutput', i) as string;
+
+							// Wait 2 seconds before first check
+							await sleep(2000);
+
+							// Poll job status (max 10 times, every 2 seconds)
+							let jobStatus = 'PENDING';
+							let attempts = 0;
+							const maxAttempts = 10;
+
+							while (attempts < maxAttempts) {
+								const statusResponse = await this.helpers.httpRequestWithAuthentication.call(
+									this,
+									'json2DocApi',
+									{
+										method: 'GET',
+										url: `${baseUrl}/api/v1/jobs/${jobId}`,
+										json: true,
+									},
+								);
+
+								const jobData = (statusResponse as IDataObject).data as IDataObject;
+								jobStatus = jobData.status as string;
+
+								if (jobStatus === 'COMPLETED') {
+									// Download the file
+									const outputFileId = jobData.outputFileId as string;
+									const downloadResponse = await this.helpers.httpRequestWithAuthentication.call(
+										this,
+										'json2DocApi',
+										{
+											method: 'GET',
+											url: `${baseUrl}/api/v1/files/${outputFileId}/download`,
+											encoding: 'arraybuffer',
+											json: false,
+										},
+									);
+
+									const binaryData = await this.helpers.prepareBinaryData(
+										downloadResponse,
+										`document-${jobId}`,
+									);
+
+									returnData.push({
+										json: jobData,
+										binary: {
+											[binaryPropertyOutput]: binaryData,
+										},
+										pairedItem: { item: i },
+									});
+									break;
+								} else if (jobStatus === 'FAILED' || jobStatus === 'CANCELLED') {
+									throw new NodeOperationError(
+									this.getNode(),
+									`Job ${jobStatus.toLowerCase()}: ${jobData.errorMessage || 'No error message'}`,
+									{ itemIndex: i },
+								);
+								}
+
+								attempts++;
+								if (attempts < maxAttempts) {
+									await sleep(2000);
+								}
+							}
+
+							if (attempts >= maxAttempts && jobStatus !== 'COMPLETED') {
+								throw new NodeOperationError(
+								this.getNode(),
+								`Job timeout: Job did not complete within ${maxAttempts * 2} seconds. Current status: ${jobStatus}`,
+								{ itemIndex: i },
+							);
+							}
+						} else {
+							returnData.push({
+								json: responseData as IDataObject,
+								pairedItem: { item: i },
+							});
+						}
 					} else if (operation === 'fillTemplate') {
 						const templateId = this.getNodeParameter('templateId', i) as string;
 						const variablesMode = this.getNodeParameter('variablesMode', i) as string;
@@ -378,10 +465,88 @@ export class Json2Doc implements INodeType {
 						);
 
 						const responseData = (response as IDataObject).data || response;
-						returnData.push({
-							json: responseData as IDataObject,
-							pairedItem: { item: i },
-						});
+						const waitForCompletion = this.getNodeParameter('waitForCompletion', i, false) as boolean;
+
+						if (waitForCompletion) {
+							const jobId = (responseData as IDataObject).jobId as string;
+							const binaryPropertyOutput = this.getNodeParameter('binaryPropertyOutput', i) as string;
+
+							// Wait 2 seconds before first check
+							await sleep(2000);
+
+							// Poll job status (max 10 times, every 2 seconds)
+							let jobStatus = 'PENDING';
+							let attempts = 0;
+							const maxAttempts = 10;
+
+							while (attempts < maxAttempts) {
+								const statusResponse = await this.helpers.httpRequestWithAuthentication.call(
+									this,
+									'json2DocApi',
+									{
+										method: 'GET',
+										url: `${baseUrl}/api/v1/jobs/${jobId}`,
+										json: true,
+									},
+								);
+
+								const jobData = (statusResponse as IDataObject).data as IDataObject;
+								jobStatus = jobData.status as string;
+
+								if (jobStatus === 'COMPLETED') {
+									// Download the file
+									const outputFileId = jobData.outputFileId as string;
+									const downloadResponse = await this.helpers.httpRequestWithAuthentication.call(
+										this,
+										'json2DocApi',
+										{
+											method: 'GET',
+											url: `${baseUrl}/api/v1/files/${outputFileId}/download`,
+											encoding: 'arraybuffer',
+											json: false,
+										},
+									);
+
+									const binaryData = await this.helpers.prepareBinaryData(
+										downloadResponse,
+										`${outputFilename}.${outputType}`,
+									);
+
+									returnData.push({
+										json: jobData,
+										binary: {
+											[binaryPropertyOutput]: binaryData,
+										},
+										pairedItem: { item: i },
+									});
+									break;
+								} else if (jobStatus === 'FAILED' || jobStatus === 'CANCELLED') {
+									throw new NodeOperationError(
+									this.getNode(),
+									`Job ${jobStatus.toLowerCase()}: ${jobData.errorMessage || 'No error message'}`,
+									{ itemIndex: i },
+								);
+								}
+
+								attempts++;
+								if (attempts < maxAttempts) {
+									await sleep(2000);
+								}
+							}
+
+							if (attempts >= maxAttempts && jobStatus !== 'COMPLETED') {
+								throw new NodeOperationError(
+								this.getNode(),
+								`Job timeout: Job did not complete within ${maxAttempts * 2} seconds. Current status: ${jobStatus}`,
+								{ itemIndex: i },
+							);
+							}
+						} else {
+							returnData.push({
+								json: responseData as IDataObject,
+								pairedItem: { item: i },
+							});
+						}
 					} else if (operation === 'list') {
 						const returnAll = this.getNodeParameter('returnAll', i) as boolean;
 						const additionalFields = this.getNodeParameter('additionalFields', i) as IDataObject;
